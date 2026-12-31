@@ -45,7 +45,9 @@ tmp/         生データ置き場（git 管理外）
 | プラグイン | id | 詳細 |
 |---|---|---|
 | 古典文学の書き取り | `koten` | [extension/quizzes/koten/README.md](extension/quizzes/koten/README.md) |
-| 百人一首 | `hyakunin` | [extension/quizzes/hyakunin/README.md](extension/quizzes/hyakunin/README.md) |
+| 百人一首(書き取り) | `hyakunin` | [extension/quizzes/hyakunin/README.md](extension/quizzes/hyakunin/README.md) |
+| 百人一首(3択) | `hyakunin-choice` | 同上（1フォルダからモード別に3プラグインを登録） |
+| 百人一首(入力) | `hyakunin-input` | 同上 |
 | 重音(2音)の聴音 | `juon` | [extension/quizzes/juon/README.md](extension/quizzes/juon/README.md) |
 | 旋律聴音（4小節の書き取り） | `senritsu` | [extension/quizzes/senritsu/README.md](extension/quizzes/senritsu/README.md) |
 | 詰将棋(3手詰) | `tsume` | [extension/quizzes/tsume/README.md](extension/quizzes/tsume/README.md) |
@@ -135,6 +137,7 @@ quizzes/<id>/      クイズ: 1フォルダ＝1プラグイン（ロジック・
 - **古典文学・近代文学の本文**: 著作権保護期間の満了した作品。近代文学は
   [青空文庫](https://www.aozora.gr.jp/) の公開テキストに基づく（ルビは本プロジェクトで付与・補完）。
 - **百人一首**: 歌はパブリックドメイン。表記は近江神宮「小倉百人一首一覧」を参照した。
+  よみは [Wikipedia「百人一首」](https://ja.wikipedia.org/wiki/百人一首) の一覧と照合した。
 
 ## 仕様メモ
 

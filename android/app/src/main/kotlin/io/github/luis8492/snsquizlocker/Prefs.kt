@@ -10,7 +10,9 @@ object Prefs {
     // extension/quizzes/ が登録するクイズ id と対応（登録順）
     val ALL_QUIZZES = listOf(
         "koten" to "古典文学",
-        "hyakunin" to "百人一首",
+        "hyakunin" to "百人一首(書き取り)",
+        "hyakunin-choice" to "百人一首(3択)",
+        "hyakunin-input" to "百人一首(入力)",
         "juon" to "重音(2音)",
         "senritsu" to "旋律聴音",
         "tsume" to "詰将棋(3手)",

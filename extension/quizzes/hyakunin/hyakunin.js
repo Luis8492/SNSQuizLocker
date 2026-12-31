@@ -1,9 +1,12 @@
-// 百人一首書き取りクイズ — 出題ロジック。
+// 百人一首クイズ（書き取り・3択・入力）— 出題ロジック。
 //
-// 書き取り（koten）と同系だが、
-//   - 上の句は常に表示され、覚えて入力するのは下の句のみ
-//   - 「覚えた」に待機時間（5秒ゲージ）は無い
-// という点が異なる。1ラウンドは POEMS_PER_ROUND 首（重複なしランダム）。
+// どのモードも上の句は常に表示され、答えるのは下の句のみ。
+//   - 書き取り : 下の句を見て覚え、隠してから入力する
+//   - 3択      : 上の句に続く下の句を3つの選択肢から選ぶ
+//   - 入力     : 下の句を見せずに出題し、記憶だけで入力する
+// 1ラウンドは perRound 首（重複なしランダム）。
+//
+// モードごとに**別プラグイン**として登録する（VARIANTS 参照）。
 //
 // 基盤層（Kansho）へ registerQuiz で登録する。採点（正規化・diff）は
 // この形式固有のドメインロジックなので、プラグインとして自己完結する
@@ -19,8 +22,14 @@
   var el = ui.el;
 
   var BADGE = "百";
-  var TITLE = "百人一首";
-  var POEMS_PER_ROUND = 3; // 1ラウンドの出題数
+  var CHOICES = 3; // 3択モードの選択肢の数（正解を含む）
+
+  // モードごとのプラグイン定義。perRound は1ラウンドの出題数。
+  var VARIANTS = [
+    { id: "hyakunin",        title: "百人一首(書き取り)", mode: "copy",   perRound: 3 },
+    { id: "hyakunin-choice", title: "百人一首(3択)",      mode: "choice", perRound: 3 },
+    { id: "hyakunin-input",  title: "百人一首(入力)",     mode: "recall", perRound: 3 }
+  ];
 
   // ---- 文字の正規化（koten と同仕様） --------------------------------
   // 句読点・記号・空白は "" になる（＝比較で無視）。
@@ -98,6 +107,47 @@
     return out;
   }
 
+  // ---- よみ（「漢字《かな》」記法。poems.js の shimo に付いている） --------
+  var RUBY_RE = /([々一-鿿]+)《([^》]+)》/g;
+
+  // よみを取り除いた本文（表示用）
+  function stripRuby(text) {
+    return String(text).replace(RUBY_RE, "$1");
+  }
+
+  // 正解として認める表記の一覧。よみの付いた箇所ごとに漢字/かなの両方を展開する
+  // （多くて5箇所程度＝数十通り）。先頭は本文どおり（すべて漢字）の表記。
+  function expandRuby(text) {
+    text = String(text);
+    var list = [""], last = 0, m;
+    function append(alts) {
+      var next = [];
+      list.forEach(function (head) {
+        alts.forEach(function (a) { next.push(head + a); });
+      });
+      list = next;
+    }
+    RUBY_RE.lastIndex = 0;
+    while ((m = RUBY_RE.exec(text))) {
+      append([text.slice(last, m.index)]);
+      append([m[1], m[2]]);
+      last = RUBY_RE.lastIndex;
+    }
+    append([text.slice(last)]);
+    return list;
+  }
+
+  // 不正解時の diff 用に、入力に最も近い表記（一致文字数が最大のもの）を選ぶ。
+  // 同点なら先に並ぶ漢字寄りの表記を優先する（空欄なら本文どおりになる）。
+  function closestAnswer(answers, input) {
+    var best = answers[0], bestEq = -1;
+    answers.forEach(function (a) {
+      var eq = alignedDiff(a, input).filter(function (d) { return d.type === "eq"; }).length;
+      if (eq > bestEq) { best = a; bestEq = eq; }
+    });
+    return best;
+  }
+
   // ---- 出題する首の選択（重複なしランダム） ------------------------------
   function pickPoems(all, count) {
     var pool = all.slice();
@@ -108,14 +158,21 @@
     return picked;
   }
 
-  // ---- 1ラウンド（POEMS_PER_ROUND 首）の構築 ------------------------------
-  function start(container, ctx) {
+  // 3択の選択肢（下の句の配列）。正解に他の首の下の句を混ぜ、並びをランダムにする。
+  function pickChoices(all, answer) {
+    var others = all.filter(function (p) { return p.no !== answer.no; });
+    var list = pickPoems(others, CHOICES - 1).concat([answer]);
+    return pickPoems(list, list.length).map(function (p) { return stripRuby(p.shimo); });
+  }
+
+  // ---- 1ラウンド（cfg.perRound 首）の構築 ----------------------------------
+  function startQuiz(cfg, container, ctx) {
     ctx = ctx || {};
     var opts = ctx.options || {};
     var all = K.data.hyakuninPoems || [];
     var poems = (opts.poems && opts.poems.length)
       ? opts.poems
-      : pickPoems(all, Math.min(POEMS_PER_ROUND, all.length));
+      : pickPoems(all, Math.min(cfg.perRound, all.length));
     var state = { index: 0 };
 
     container.innerHTML = "";
@@ -125,10 +182,19 @@
     container.appendChild(body);
 
     function poem() { return poems[state.index]; }
+    function shimo() { return stripRuby(poem().shimo); }
+
+    // 現在の首を出題する（モードごとの最初の画面）
+    function ask() {
+      renderHeader();
+      if (cfg.mode === "choice") showChoice();
+      else if (cfg.mode === "recall") showInput();
+      else showDisplay();
+    }
 
     function renderHeader() {
       ui.renderHeader(header, {
-        badge: BADGE, title: TITLE,
+        badge: BADGE, title: cfg.title,
         total: poems.length, index: state.index
       });
     }
@@ -171,21 +237,70 @@
     container._ytgKey = onKey;
     document.addEventListener("keydown", onKey, true);
 
-    // 覚える画面（下の句を覚える。「覚えた」は待機なしで即押せる）
+    // 下の句の表示欄。ラベル付き・コピー不可。
+    function buildShimo(label, text, cls) {
+      var wrap = el("div", "hy-shimo-wrap");
+      wrap.appendChild(el("div", "hy-label", label));
+      var box = el("div", "ytg-text ytg-noselect hy-shimo" + (cls ? " " + cls : ""));
+      box.textContent = text;
+      ui.forbidCopy(box);
+      wrap.appendChild(box);
+      return wrap;
+    }
+
+    // ---- 3択モード ---------------------------------------------------------
+    // 選択肢は表示のたびに作り直す（やり直しで位置だけ覚えて通るのを防ぐ）。
+    function showChoice() {
+      body.innerHTML = "";
+      body.appendChild(el("div", "ytg-hint", "続く下の句を選んでください"));
+
+      body.appendChild(buildKami());
+
+      var list = el("div", "hy-choices");
+      pickChoices(all, poem()).forEach(function (text) {
+        var btn = el("button", "hy-choice ytg-noselect", text);
+        btn.addEventListener("click", function () { checkChoice(text); });
+        list.appendChild(btn);
+      });
+      ui.forbidCopy(list);
+      body.appendChild(list);
+
+      body.appendChild(buildCite());
+
+      setEnter(null); // 選ぶまで主ボタンは無い
+    }
+
+    function checkChoice(text) {
+      if (text === shimo()) next();
+      else showWrongChoice(text);
+    }
+
+    // 不正解 → 正しい下の句と選んだ下の句を並べて見せる → やり直す
+    function showWrongChoice(text) {
+      body.innerHTML = "";
+      body.appendChild(el("div", "ytg-result ytg-ng", "違います"));
+
+      body.appendChild(buildKami());
+      body.appendChild(buildShimo("正しい下の句", shimo()));
+      body.appendChild(buildShimo("選んだ下の句", text, "hy-picked"));
+      body.appendChild(buildCite());
+
+      var btn = el("button", "ytg-btn ytg-btn-primary", "やり直す");
+      btn.addEventListener("click", ask);
+      body.appendChild(btn);
+
+      setEnter(ask);
+    }
+
+    // ---- 書き取り・入力モード ----------------------------------------------
+    // 覚える画面（下の句を覚える。「覚えた」は待機なしで即押せる）。
+    // 入力モードでは「答えを見る」を押したときだけ出る。
     function showDisplay() {
-      renderHeader();
       body.innerHTML = "";
       body.appendChild(el("div", "ytg-hint", "下の句を覚えてください"));
 
       body.appendChild(buildKami());
-
-      var wrap = el("div", "hy-shimo-wrap");
-      wrap.appendChild(el("div", "hy-label", "下の句"));
-      var textBox = el("div", "ytg-text ytg-noselect hy-shimo");
-      textBox.textContent = poem().shimo;
-      ui.forbidCopy(textBox);
-      wrap.appendChild(textBox);
-      body.appendChild(wrap);
+      body.appendChild(buildShimo("下の句", shimo()));
 
       body.appendChild(buildCite());
 
@@ -199,8 +314,9 @@
     // 入力画面（上の句は見えたまま、下の句を入力する）
     function showInput() {
       body.innerHTML = "";
-      body.appendChild(el("div", "ytg-hint",
-        "下の句を入力してください"));
+      body.appendChild(el("div", "ytg-hint", cfg.mode === "recall"
+        ? "下の句を思い出して入力してください（漢字はひらがなで書いてもかまいません）"
+        : "下の句を入力してください"));
 
       body.appendChild(buildKami());
 
@@ -208,7 +324,7 @@
       // ボタンを押すたびに表示→1pxずつ薄くなる（最低 BLUR_MIN px）。
       // 押した後は5秒のクールダウンで無効化され、経過すると再び押せる。
       var hintBox = el("div", "ytg-text ytg-noselect ytg-blur hy-shimo");
-      hintBox.textContent = poem().shimo;
+      hintBox.textContent = shimo();
       ui.forbidCopy(hintBox);
       hintBox.style.display = "none";
       body.appendChild(hintBox);
@@ -254,7 +370,8 @@
           if (hint.isConnected && blurPx > BLUR_MIN) hint.disabled = false;
         }, HINT_COOLDOWN_MS);
       });
-      var reread = el("button", "ytg-btn ytg-btn-ghost", "もう一度見る");
+      var reread = el("button", "ytg-btn ytg-btn-ghost",
+        cfg.mode === "recall" ? "答えを見る" : "もう一度見る");
       reread.addEventListener("click", showDisplay);
       row.appendChild(submit);
       row.appendChild(hint);
@@ -266,17 +383,20 @@
       ta.focus();
     }
 
-    // 答え合わせ（下の句のみ判定）
+    // 答え合わせ（下の句のみ判定）。
+    // 入力モードは元の表記を見せていないので、漢字をかなで書いても正解とする。
     function check(input) {
-      var expected = poem().shimo;
-      if (isCorrect(expected, input)) {
-        // 正解時は何も讃えず、淡々と次へ。
-        state.index++;
-        if (state.index >= poems.length) complete();
-        else showDisplay();
-      } else {
-        showDiff(expected, input);
-      }
+      var answers = cfg.mode === "recall" ? expandRuby(poem().shimo) : [shimo()];
+      var ok = answers.some(function (a) { return isCorrect(a, input); });
+      if (ok) next();
+      else showDiff(closestAnswer(answers, input), input);
+    }
+
+    // 正解 → 何も讃えず、淡々と次へ。
+    function next() {
+      state.index++;
+      if (state.index >= poems.length) complete();
+      else ask();
     }
 
     // 不正解 → diff表示 → やり直す
@@ -300,10 +420,10 @@
       body.appendChild(legend);
 
       var btn = el("button", "ytg-btn ytg-btn-primary", "やり直す");
-      btn.addEventListener("click", showDisplay);
+      btn.addEventListener("click", ask);
       body.appendChild(btn);
 
-      setEnter(showDisplay);
+      setEnter(ask);
     }
 
     // 全問終了 → 基盤側（ctx.onComplete）に委譲
@@ -318,7 +438,7 @@
           ui: ui,
           el: el,
           restart: function (poemsOverride) {
-            start(container, Object.assign({}, ctx, {
+            startQuiz(cfg, container, Object.assign({}, ctx, {
               options: Object.assign({}, opts, { poems: poemsOverride || null })
             }));
           }
@@ -326,15 +446,17 @@
       }
     }
 
-    showDisplay();
+    ask();
   }
 
   // ---- 基盤へ登録 --------------------------------------------------------
-  K.registerQuiz({
-    id: "hyakunin",
-    title: TITLE,
-    badge: BADGE,
-    start: start,
-    util: { normalize: normalize, isCorrect: isCorrect }
+  VARIANTS.forEach(function (cfg) {
+    K.registerQuiz({
+      id: cfg.id,
+      title: cfg.title,
+      badge: BADGE,
+      start: function (container, ctx) { startQuiz(cfg, container, ctx); },
+      util: { normalize: normalize, isCorrect: isCorrect, stripRuby: stripRuby, expandRuby: expandRuby }
+    });
   });
 })();

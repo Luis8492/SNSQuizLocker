@@ -84,6 +84,44 @@
 
 /* 下の句: 覚える対象。基準の .ytg-text のまま（アクセントの背表紙線）。 */
 
+/* --- 3択モード --------------------------------------------------------- */
+/* 選択肢: 下の句と同じ明朝。縦に並べ、欄全体を押せるようにする。 */
+.hy-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0 8px;
+}
+.hy-choice {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "MS PMincho", serif;
+  font-size: 20px;
+  line-height: 1.7;
+  letter-spacing: 0.03em;
+  padding: 12px 20px;
+  text-align: left;
+  background: var(--k-card);
+  color: var(--k-ink);
+  border: 1.5px solid var(--k-btn-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.hy-choice:hover,
+.hy-choice:focus-visible {
+  border-color: var(--k-accent);
+  background: var(--k-surface);
+  outline: none;
+}
+
+/* 不正解画面の「選んだ下の句」: 誤りの色＋取り消し線（diff の .ytg-ins と同じ扱い） */
+.hy-picked {
+  color: var(--k-ng);
+  text-decoration: line-through;
+  border-left-color: var(--k-line);
+}
+
 /* --- 結果 --- */
 .ytg-result { font-size: 18px; font-weight: 700; margin-bottom: 18px; }
 .ytg-ok { color: var(--k-ok); }
